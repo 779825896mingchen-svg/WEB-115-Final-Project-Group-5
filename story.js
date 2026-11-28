@@ -76,7 +76,7 @@ const STORY = {
     lines: [
       "The mist came down off the hills on one day, and nothing that walked into it came out alive.",
       "Three weeks later, Mist Creek is quiet. Not peaceful. Quiet — the kind that listens back.",
-      "You are player. The town is quiet in a way that doesn't feel like sleep. You have no supplies, no answers, and no one to ask."
+      "The town is quiet in a way that doesn't feel like sleep. You have no supplies, no answers, and no one to ask."
     ],
     next: "house"
   },
