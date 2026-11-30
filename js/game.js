@@ -1,546 +1,326 @@
-class PlayerStats {
-  constructor() {
-    this.health = 100;
-    this.score = 0;
-    this.inventory = [];
+   const $ = id => document.getElementById(id);
+   const assetUrl = path => new URL(path, document.baseURI).href;
+   let typing = null, fullText = "", musicOn = true, curAudio = null;
+   let travelerName = "player";
+   let S = { scene: null, line: 0, vars: {}, bg: null, music: null, chars: [], log: [], items: [], playerName: travelerName };
+
+   /* play a looping track for the current scene */
+   function playMusic(name) {
+     if (!name || name === S.music) return;
+     S.music = name;
+     if (curAudio) curAudio.pause();
+     curAudio = new Audio(MUSIC[name]);
+     curAudio.loop = true;
+     curAudio.volume = 0.6;
+     if (musicOn) curAudio.play();
+   }
+   function toggleMusic() {
+     if (curAudio && musicOn && !curAudio.paused) {
+       curAudio.pause();
+       musicOn = false;
+     } else {
+       musicOn = true;
+       if (curAudio) curAudio.play();
+     }
+     if (musicOn) {
+       $("bMusic").textContent = "Music: On";
+     } else {
+       $("bMusic").textContent = "Music: Off";
+     }
+   }
+   $("bMusic").onclick = toggleMusic;
+
+   /* replace {playerName} with live values */
+  function resolve(text) {
+    if (!text) return text;
+    return String(text).replace(/\{playerName\}/g, S.playerName || travelerName || "player");
   }
+
+   /* remember a spoken line so the log can reopen it later */
+   function logLine(who, text) {
+    const key = S.scene + ":" + S.line;
+    const last = S.log[S.log.length - 1];
+    if (last && last.key === key) return;
+    S.log.push({ key, who: who ? resolve(CHARS[who].name) : "", text: resolve(text) });
+  }
+   /* adding item to backpack */
+function addItem(id) {
+  if (!id || S.items.includes(id)) return;
+  S.items.push(id);
+  toast("Picked up: " + (ITEMS[id] ? ITEMS[id].name : id));
 }
-
-class StoryScene {
-  constructor(name, title, text, image) {
-    this.name = name;
-    this.title = title;
-    this.text = text;
-    this.image = image;
-  }
+function giveAll(g) { [].concat(g || []).forEach(addItem); }
+   /* removing item to backpack */
+function removeItem(id) {
+  const i = S.items.indexOf(id);
+  if (i === -1) return;                       // not in the backpack, do nothing
+  S.items.splice(i, 1);
+  toast("Lost: " + (ITEMS[id] ? ITEMS[id].name : id));
 }
+function takeAll(t) { [].concat(t || []).forEach(removeItem); }
 
-class JournalEntry {
-  constructor(text) {
-    this.text = text;
-  }
-}
-
-var health = 100;
-var score = 0;
-var inventory = ["Food", "Water", "Flashlight", "First-aid kit"];
-var journal = [];
-var helpedSurvivor = false;
-var hasHavenInformation = false;
-var hasSupplies = true;
-var hasMap = false;
-var heardRoadblockWarning = false;
-var openedCabinet = false;
-var currentScene = "start";
-var playerStats = new PlayerStats();
-var sceneInfo;
-var countdownSeconds = 30;
-var countdownTimer;
-var storyDelay;
-var soundEnabled = false;
-var savedSoundPreference = false;
-var soundIsPlaying = false;
-var selectedChoice = -1;
-var ambienceAudio = new Audio("https://sfxmint.com/dl/city-night-ambience-01.mp3");
-ambienceAudio.loop = true;
-ambienceAudio.volume = 0.15;
-
-var sceneTitle = document.getElementById("title");
-var sceneLabel = document.getElementById("scene-kicker");
-var sceneText = document.getElementById("story-text");
-var choiceList = document.getElementById("choices");
-var healthValue = document.getElementById("health");
-var scoreValue = document.getElementById("score");
-var inventoryList = document.getElementById("inventory");
-var journalList = document.getElementById("journal");
-var restartButton = document.getElementById("restart");
-var sceneImage = document.getElementById("scene-image");
-var notice = document.getElementById("notice");
-var countdownLabel = document.getElementById("countdown");
-var soundNotice = document.getElementById("sound-notice");
-var codeForm = document.getElementById("code-form");
-var codeInput = document.getElementById("code-input");
-var codeMessage = document.getElementById("code-message");
-var imageTip = document.getElementById("image-tip");
-var soundButton = document.getElementById("sound-toggle");
-var saveButton = document.getElementById("save");
-var loadButton = document.getElementById("load");
-
-function setSceneImage(imageFile, imageDescription) {
-  sceneImage.src = imageFile;
-  sceneImage.alt = imageDescription;
-}
-
-function addChoiceButton(buttonText, nextScene, effect) {
-  var button = document.createElement("button");
-  button.type = "button";
-  button.className = "choice";
-  button.textContent = buttonText;
-  button.addEventListener("click", function () {
-    applyEffect(effect);
-    addJournalEntry(buttonText);
-    showScene(nextScene);
-  });
-  choiceList.appendChild(button);
-}
-
-function applyEffect(effect) {
-  var oldHealth = health;
-  var oldInventory = inventory.slice();
-  if (effect === "hospital") {
-    inventory.push("Bandages");
-    inventory.push("Pain medication");
-    inventory.push("Medical supplies");
-    hasSupplies = true;
-    hasHavenInformation = true;
-    score = score + 1;
-  }
-  if (effect === "grocery") {
-    inventory.push("Canned food");
-    inventory.push("Bottled water");
-    inventory.push("Spare backpack");
-    hasSupplies = true;
-    score = score + 1;
-  }
-  if (effect === "negotiate") {
-    score = score + 1;
-  }
-  if (effect === "run") {
-    health = health - 5;
-  }
-  if (effect === "sneak") {
-    health = health - 5;
-    score = score + 1;
-  }
-  if (effect === "confront") {
-    health = health - 25;
-    hasHavenInformation = true;
-    heardRoadblockWarning = true;
-  }
-  if (effect === "stand") {
-    health = health - 15;
-  }
-  if (effect === "help") {
-    helpedSurvivor = true;
-    hasHavenInformation = true;
-    score = score + 2;
-  }
-  if (effect === "alone") {
-    hasHavenInformation = true;
-    hasMap = true;
-    inventory.push("Hand-drawn map to Haven");
-  }
-  if (effect === "force") {
-    health = health - 20;
-  }
-  if (effect === "late") {
-    health = health - 10;
-  }
-  if (effect === "cost") {
-    inventory = ["A few personal items"];
-    hasSupplies = false;
-  }
-  if (health < 0) health = 0;
-  updateNotice(oldHealth, oldInventory);
-  updateDashboard();
-}
-
-function updateNotice(oldHealth, oldInventory) {
-  var changes = [];
-  var i;
-  var j;
-  var found;
-
-  for (i = 0; i < inventory.length; i = i + 1) {
-    found = false;
-    for (j = 0; j < oldInventory.length; j = j + 1) {
-      if (inventory[i] === oldInventory[j]) found = true;
-    }
-    if (!found) {
-      changes.push("+ " + inventory[i]);
-    }
-  }
-  for (i = 0; i < oldInventory.length; i = i + 1) {
-    found = false;
-    for (j = 0; j < inventory.length; j = j + 1) {
-      if (oldInventory[i] === inventory[j]) found = true;
-    }
-    if (!found) {
-      changes.push("− " + oldInventory[i]);
-    }
-  }
-  if (health > oldHealth) changes.push("+ " + (health - oldHealth) + " health");
-  if (health < oldHealth) changes.push("− " + (oldHealth - health) + " health");
-
-  if (changes.length === 0) changes.push("No items or health changed.");
-  notice.textContent = changes.join("\n");
-  notice.hidden = false;
-}
-
-function addJournalEntry(entryText) {
-  journal.push(new JournalEntry(entryText));
-  updateJournal();
-}
-
-function updateJournal() {
-  journalList.innerHTML = "";
-  if (journal.length === 0) {
-    journalList.innerHTML = "<p>Your journey notes will appear here.</p>";
+/* build the log or backpack panel without changing the current scene */
+function openPanel(type) {
+  const body = $("panelBody"); body.innerHTML = "";
+  if (type === "log") {
+    $("panelT").textContent = "Story Log";
+    if (!S.log.length) body.innerHTML = '<p class="empty">Nothing yet.</p>';
+    S.log.forEach(e => {
+      const d = document.createElement("div");
+      d.className = "logE" + (e.who ? "" : " narr");
+      if (e.who) { const b = document.createElement("b"); b.textContent = e.who; d.appendChild(b); }
+      const s = document.createElement("span"); s.textContent = e.text; d.appendChild(s);
+      body.appendChild(d);
+    });
   } else {
-    var i;
-    for (i = 0; i < journal.length; i = i + 1) {
-      var item = document.createElement("p");
-      item.textContent = journal[i].text;
-      journalList.appendChild(item);
-    }
+    $("panelT").textContent = "Backpack";
+    if (!S.items.length) body.innerHTML = '<p class="empty">Your backpack is empty.</p>';
+    const g = document.createElement("div"); g.className = "packGrid";
+    S.items.forEach(id => {
+      const it = ITEMS[id] || { name: id, img: "", desc: "" };
+      const s = document.createElement("div"); s.className = "slot";
+      s.innerHTML = '<div class="ic"><img alt=""></div><div class="nm"></div><small></small>';
+      const im = s.querySelector(".ic img");
+      im.src = it.img; im.alt = it.name;
+      s.querySelector(".nm").textContent = it.name;
+      s.querySelector("small").textContent = it.desc;
+      s.addEventListener("mouseenter", () => showHoverTip(s, it.desc || it.name));
+      s.addEventListener("mouseleave", hideHoverTip);
+      g.appendChild(s);
+    });
+    body.appendChild(g);
   }
+  $("panel").style.display = "flex";
+  if (type === "log") body.scrollTop = body.scrollHeight;
 }
 
-function updateDashboard() {
-  playerStats.health = health;
-  playerStats.score = score;
-  playerStats.inventory = inventory.slice();
-  healthValue.textContent = health;
-  scoreValue.textContent = score;
-  inventoryList.innerHTML = "";
-  if (inventory.length === 0) {
-    inventoryList.innerHTML = "<li>Empty</li>";
-  } else {
-    var i;
-    for (i = 0; i < inventory.length; i = i + 1) {
-      var item = document.createElement("li");
-      item.textContent = inventory[i];
-      inventoryList.appendChild(item);
-    }
-  }
-}
+function closePanel() { $("panel").style.display = "none"; }
 
-function showScene(sceneName) {
-  currentScene = sceneName;
-  clearInterval(countdownTimer);
-  clearTimeout(storyDelay);
-  countdownLabel.textContent = "";
-  codeForm.hidden = sceneName !== "hospital";
-  choiceList.innerHTML = "";
-  selectedChoice = -1;
-  sceneLabel.textContent = "Your journey";
+$("bLog").onclick = () => openPanel("log");
+$("bPack").onclick = () => openPanel("pack");
+$("panelX").onclick = closePanel;
+$("panel").onclick = e => { if (e.target === $("panel")) closePanel(); };
+document.addEventListener("keydown", e => { if (e.key === "Escape") closePanel(); });
 
-  if (sceneName === "start") {
-    setSceneImage("assets/haven-city.jpg", "A lone traveler with a backpack looks toward a ruined city.");
-    sceneTitle.textContent = "Waking Up";
-    sceneText.textContent = "The world as people knew it is gone. Cities have been abandoned, governments have fallen, and the remaining survivors struggle to find food, water, and shelter.\n\nYou are one of the few people still alive. After months surviving on your own, you wake on the floor of an abandoned apartment building. Dust covers the furniture, the windows are broken, and the streets below are silent.\n\nYour backpack holds a little food, one bottle of water, a flashlight, and a nearly empty first-aid kit.\n\nYou turn on an old handheld radio. Static breaks into a repeating message from Haven, a settlement promising food, shelter, protection, and a chance to start over.\n\nRadio transmission:\n\"Attention, survivors. This is Haven. We are a secure settlement offering food, shelter, and protection. Follow the northern highway. Repeat, follow the northern highway. Haven is accepting survivors.\"\n\nThe message repeats with exactly the same words. You wonder if it is a recording and whether Haven is truly safe. The sun is beginning to set. Find supplies before you leave the city.";
-    addChoiceButton("Search the abandoned hospital", "hospital", "hospital");
-    addChoiceButton("Search the grocery store", "grocery", "grocery");
-  } else if (sceneName === "hospital") {
-    if (openedCabinet) {
-      codeMessage.textContent = "The cabinet has already been opened.";
-      codeInput.disabled = true;
-      codeForm.querySelector("button").disabled = true;
-    } else {
-      codeMessage.textContent = "";
-      codeInput.disabled = false;
-      codeForm.querySelector("button").disabled = false;
-    }
-    setSceneImage("assets/hospital.jpg", "An abandoned hospital corridor lit by sunlight.");
-    sceneTitle.textContent = "Finding Supplies: The Hospital";
-    sceneText.textContent = "You make your way to the old city hospital. Debris partly blocks the entrance, but you squeeze through a broken window. Inside, the building is dark and silent. Medical equipment is scattered across the floor. In the emergency room, you find bandages, pain medication, and other useful supplies.\n\nA locked supply cabinet has a keypad. A note beside it reads, 'Emergency room code: 472.'\n\nAt the nurses' station, a radio still has power. You turn the dial and hear a faint conversation.\n\nRadio transmission:\n\"Don't go to Haven. I repeat, do not follow the signal. They're not telling you what happens after you arrive.\"\n\nBefore you can hear more, the radio cuts out. You have medical supplies, but more questions than answers.";
-    addChoiceButton("Continue to the intersection", "chooseRoute", "none");
-  } else if (sceneName === "grocery") {
-    setSceneImage("assets/grocery.jpg", "A dark, empty grocery store aisle with an abandoned shopping cart.");
-    sceneTitle.textContent = "The grocery store";
-    sceneText.textContent = "You head toward the grocery store across town. The windows are smashed, and most of the shelves are empty. You find a few cans of food, bottled water, and a backpack someone left behind.\n\nAs you put the supplies away, you hear footsteps. A voice comes from the back of the store.\n\nStranger:\n\"Drop the bag. Everything in here belongs to us.\"\n\nThree survivors step out from behind the shelves. They are armed, exhausted, and clearly not interested in sharing. You have to decide what to do.";
-    addChoiceButton("Try to negotiate", "chooseRoute", "negotiate");
-    addChoiceButton("Run for the exit", "chooseRoute", "run");
-    addChoiceButton("Stand your ground", "chooseRoute", "stand");
-  } else if (sceneName === "chooseRoute") {
-    setSceneImage("assets/ending-journey.jpg", "An empty road passes abandoned city buildings.");
-    sceneTitle.textContent = "Choosing a Route";
-    sceneText.textContent = "After gathering what you can, you leave the city. At an intersection, the highway leads north toward Haven. An old forest road branches east. The radio signal grows stronger when you face the highway, but you remember the warning from the hospital. Your supplies are limited, and there is no time to waste.";
-    addChoiceButton("Take the highway", "roadblock", "none");
-    addChoiceButton("Travel through the forest", "survivor", "none");
-  } else if (sceneName === "roadblock") {
-    setSceneImage("assets/roadblock.jpg", "Damaged cars and debris block a highway.");
-    sceneTitle.textContent = "The roadblock";
-    sceneText.textContent = "Several abandoned vehicles and makeshift barricades block the highway. As you approach a checkpoint, you notice movement between the cars. Someone is watching you.\n\nYou move closer carefully. Armed survivors stand behind the vehicles. One steps forward.\n\nRoadblock survivor:\n\"That's far enough. Nobody gets through here without giving something up.\"\n\nSome of the people behind the leader look frightened rather than aggressive. They may not all agree with what is happening.";
-    addChoiceButton("Sneak around the roadblock", "roadToHaven", "sneak");
-    addChoiceButton("Confront the group", "roadToHaven", "confront");
-  } else if (sceneName === "survivor") {
-    setSceneImage("assets/survivor.jpg", "An injured hiker sits on a rocky trail and calls for help.");
-    sceneTitle.textContent = "An injured survivor";
-    sceneText.textContent = "The forest gives you cover from anyone watching the roads, but the journey is slower. After several hours, you hear someone calling for help. You follow the sound and find an injured survivor beside a fallen tree. They sit holding their side.\n\nInjured survivor:\n\"Please... I need some help. I've been out here for two days.\"\n\nA small backpack rests beside them. They look exhausted and frightened. When you ask where they came from, they answer:\n\nInjured survivor:\n\"I came from Haven. I escaped a few days ago. You don't want to go there.\"\n\nYou have finally met someone who claims to have been inside the settlement.";
-    addChoiceButton("Help the survivor", "roadToHaven", "help");
-    addChoiceButton("Continue alone", "roadToHaven", "alone");
-  } else if (sceneName === "roadToHaven") {
-    setSceneImage("assets/haven-gate.jpg", "Makeshift homes form a settlement in a ruined city.");
-    sceneTitle.textContent = "The Road to Haven";
-    sceneText.textContent = "After days of traveling, you finally see the settlement in the distance. Haven. Tall walls surround it. Watchtowers rise above the gates, and smoke lifts from buildings inside. It looks like the kind of place people would do anything to reach.\n\nYour radio suddenly turns on.\n\nRadio transmission:\n\"Welcome to Haven. You have reached the final checkpoint. Approach the main gate and wait for instructions.\"";
-    if (helpedSurvivor) {
-      sceneText.textContent = sceneText.textContent + "\n\nAlex stops walking.\n\nAlex:\n\"Something isn't right. I told you I escaped from here. Whatever you do, don't let them separate us.\"";
-    } else {
-      sceneText.textContent = sceneText.textContent + "\n\nYou remember the warnings from the hospital and the people you met along the way. Reaching Haven may be the easiest part of this journey.";
-    }
-    if (heardRoadblockWarning) {
-      sceneText.textContent = sceneText.textContent + "\n\nA survivor from the roadblock comes to mind. Before you left, they pulled you aside.\n\nSurvivor:\n\"You're looking for Haven, aren't you? People have been disappearing after following that signal.\"";
-    }
-    addChoiceButton("Approach the main gate", "havenGate", "none");
-  } else if (sceneName === "havenGate") {
-    setSceneImage("assets/haven-gate.jpg", "Makeshift homes form a settlement in a ruined city.");
-    sceneTitle.textContent = "The Gates of Haven";
-    sceneText.textContent = "You approach the main gate. Two guards step forward with weapons raised.\n\nGuard:\n\"Stop right there. Identify yourself. Where did you come from?\"\n\nYou explain that you heard the broadcast and crossed the city to reach Haven. The guards inspect your supplies.";
-    if (helpedSurvivor) {
-      sceneText.textContent = sceneText.textContent + " One guard recognizes Alex and raises a hand.\n\nGuard:\n\"Where did you find that person? They are not authorized to be here.\"\n\nThe guard signals to someone inside. You hear machinery start up.";
-    }
-    sceneText.textContent = sceneText.textContent + "\n\nYou have to decide what to do.";
-    addChoiceButton("Ask to enter peacefully", "peacefulResult", "none");
-    addChoiceButton("Try to force your way inside", "forceResult", "force");
-  } else if (sceneName === "peacefulResult") {
-    setSceneImage("assets/peaceful-entry.jpg", "A quiet village glows beneath a starry sky.");
-    sceneTitle.textContent = "The request to enter";
-    if (health >= 50 && hasHavenInformation && (hasSupplies || helpedSurvivor || hasMap)) {
-      sceneText.textContent = "You explain your journey and offer what you have learned. Your medical supplies, map, warning, or Alex's account gives the guards a reason to listen. They discuss your case. At last, the gates begin to open.\n\nInside, Haven is a real, functioning settlement. But you learn that the radio signal has also been used to screen new arrivals and keep certain information hidden. You have survived and found a place to call home, but the mystery is not completely resolved.";
-      addChoiceButton("Enter Haven", "endingNewBeginning", "none");
-    } else {
-      sceneText.textContent = "The guards listen, but your evidence is incomplete or you are too exhausted to convince them. They refuse entry and demand most of your remaining possessions. With little strength left, you agree. The gates finally open, and you are allowed inside under watch.";
-      addChoiceButton("Accept their terms", "endingSurvivalCost", "cost");
-    }
-  } else if (sceneName === "forceResult") {
-    setSceneImage("assets/force-entry.jpg", "Road barriers block a city street.");
-    sceneTitle.textContent = "The gate encounter";
-    sceneText.textContent = "You rush the gate. An alarm sounds, and more armed survivors appear along the walls.";
-    if (health >= 35) {
-      sceneText.textContent = sceneText.textContent + "\n\nYou make it through, but the guards overpower you and take most of your supplies before allowing you inside.";
-      addChoiceButton("Continue", "endingSurvivalCost", "cost");
-    } else {
-      sceneText.textContent = sceneText.textContent + "\n\nYou are too injured and exhausted to keep fighting. The guards overpower you before you can get through.";
-      addChoiceButton("Continue", "endingFinalJourney", "none");
-    }
-  } else if (sceneName === "endingNewBeginning") {
-    setSceneImage("assets/ending-beginning.jpg", "Sunrise shines over a camp of tents.");
-    showEnding("A New Beginning", "Haven is a functioning settlement, and you are accepted inside. You learn that the radio broadcast was being used to screen incoming survivors and keep certain information hidden. You have a place to call home, but Haven's full story remains a mystery.");
-  } else if (sceneName === "endingSurvivalCost") {
-    setSceneImage("assets/ending-cost.jpg", "A family shelters together in an underground refuge.");
-    showEnding("Survival at a Cost", "You reach Haven, but arrive injured, short on supplies, or without an ally. The guards let you inside after taking most of your possessions. As the gates close, a familiar radio message plays from somewhere inside:\n\n\"Attention, survivors. Haven is accepting new arrivals.\"\n\nYou realize the message is still being broadcast, even though you are already inside.");
-  } else if (sceneName === "endingFinalJourney") {
-    setSceneImage("assets/ending-journey.jpg", "An empty road passes abandoned city buildings.");
-    showEnding("The Final Journey", "The journey has left you too injured and exhausted to continue. The guards overpower you before you can enter Haven. As the world fades away, the radio crackles one final time:\n\n\"Attention, survivors. This is Haven. We are a secure settlement offering food, shelter, and protection.\"\n\nThe transmission repeats, waiting for the next desperate survivor to hear it.");
-  }
-  sceneInfo = new StoryScene(sceneName, sceneTitle.textContent, sceneText.textContent, sceneImage.src);
-  if (sceneName === "chooseRoute") startCountdown();
-  if (sceneName === "survivor") {
-    storyDelay = setTimeout(function () {
-      sceneText.textContent = sceneText.textContent + "\n\nA distant howl rolls through the trees. You should keep moving.";
-    }, 2500);
-  }
-  updateDashboard();
-}
 
-function showEnding(endingTitle, endingText) {
-  sceneLabel.textContent = "Journey complete";
-  sceneTitle.textContent = endingTitle;
-  sceneText.textContent = endingText;
-  addJournalEntry("Ending reached: " + endingTitle);
-}
-
-function startCountdown() {
-  countdownSeconds = 30;
-  countdownLabel.textContent = "Choose a route before the light fades: " + countdownSeconds;
-  countdownTimer = setInterval(function () {
-    countdownSeconds = countdownSeconds - 1;
-    countdownLabel.textContent = "Choose a route before the light fades: " + countdownSeconds;
-    if (countdownSeconds <= 0) {
-      clearInterval(countdownTimer);
-      applyEffect("late");
-      countdownLabel.textContent = "The delay costs you 10 health.";
-      addJournalEntry("Lost time at the intersection and 10 health.");
-    }
-  }, 1000);
-}
-
-function saveGame() {
-  var journalText = [];
-  var i;
-  for (i = 0; i < journal.length; i = i + 1) {
-    journalText.push(journal[i].text);
-  }
-  var saveData = {
-    player: playerStats,
-    journal: journalText,
-    scene: sceneInfo.name,
-    helpedSurvivor: helpedSurvivor,
-    hasHavenInformation: hasHavenInformation,
-    hasSupplies: hasSupplies,
-    hasMap: hasMap,
-    heardRoadblockWarning: heardRoadblockWarning,
-    openedCabinet: openedCabinet
+   /* swap the scene image; characters are rebuilt for the new line */
+   function setBg(name) {
+     if (!name || !BG[name]) return;
+     S.bg = name;
+     $("bg").style.background = `url("${assetUrl(BG[name].file)}") center/cover, ${BG[name].fallback}`;
+   }
+   function setChars(list) {
+     S.chars = list;
+     const box = $("chars"); box.innerHTML = "";
+     list.forEach(c => {
+       const d = CHARS[c.id], el = document.createElement("div");
+       el.className = "char " + (c.pos || "center"); el.dataset.id = c.id;
+       const src = d.img[c.mood] || d.img.default;
+       const img = new Image(); img.src = src; img.alt = d.name;
+       img.onerror = () => { el.innerHTML = `<div class="ph" style="background:${d.color}">${d.glyph}</div>`; };
+       el.appendChild(img); box.appendChild(el);
+     });
+   }
+   function swapMood(id, mood) {
+     const c = S.chars.find(x => x.id === id); if (!c) return;
+     c.mood = mood; setChars(S.chars);
+   }
+   function highlight(id) {
+     document.querySelectorAll(".char").forEach(el => el.classList.toggle("dim", !!id && el.dataset.id !== id));
+   }
+   
+   /* apply a choice's stat change; "+1" / "-1" add, anything else is stored as-is */
+   function applySet(set) {
+     if (!set) return;
+     for (const k in set) {
+       const v = set[k];
+       if (typeof v === "string" && /^[+-]\d+$/.test(v)) {
+         S.vars[k] = (S.vars[k] || 0) + parseInt(v, 10);
+         if (k === "supplies") S.vars[k] = Math.max(0, S.vars[k]);
+         if (STATS[k]) toast(`${STATS[k]} ${v}`);
+       } else S.vars[k] = v;
+     }
+   }
+   function toast(msg) {
+     const t = $("toast"); t.textContent = msg; t.classList.add("on");
+     clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 2000);
+   }
+   
+   /* move to a story scene, or fade into it when the player did not just load */
+function goScene(id, instant) {
+  const sc = STORY[id];
+  if (!sc) { console.error("Scene not found: " + id); return; }
+  const run = () => {
+    S.scene = id; S.line = 0;
+    giveAll(sc.give); 
+    takeAll(sc.take); 
+    applySet(sc.set);
+    $("game").classList.toggle("cine", !!sc.cinematic);  
+    if (sc.bg) setBg(sc.bg);
+    if (sc.music) playMusic(sc.music);
+    if (sc.chars) setChars(sc.chars);
+    $("fade").classList.remove("on");
+    showLine();
   };
-  try {
-    localStorage.setItem("lastSurvivorSave", JSON.stringify(saveData));
-    notice.textContent = "Game saved.";
-    notice.hidden = false;
-  } catch (error) {
-    notice.textContent = "The game could not be saved in this browser.";
-    notice.hidden = false;
-  }
+  if (instant) return run();
+  $("fade").classList.add("on");
+  setTimeout(run, 500);
 }
-
-function loadGame() {
-  try {
-    var savedText = localStorage.getItem("lastSurvivorSave");
-    if (!savedText) throw new Error("No saved game found.");
-    var savedGame = JSON.parse(savedText);
-    if (!savedGame.player || typeof savedGame.player.health !== "number" || typeof savedGame.player.score !== "number" || !Array.isArray(savedGame.player.inventory) || !Array.isArray(savedGame.journal) || typeof savedGame.scene !== "string") {
-      throw new Error("The saved game is incomplete.");
-    }
-    health = savedGame.player.health;
-    score = savedGame.player.score;
-    inventory = savedGame.player.inventory;
-    journal = [];
-    var i;
-    for (i = 0; i < savedGame.journal.length; i = i + 1) {
-      journal.push(new JournalEntry(savedGame.journal[i]));
-    }
-    helpedSurvivor = savedGame.helpedSurvivor;
-    hasHavenInformation = savedGame.hasHavenInformation;
-    hasSupplies = savedGame.hasSupplies;
-    hasMap = savedGame.hasMap;
-    heardRoadblockWarning = savedGame.heardRoadblockWarning;
-    openedCabinet = savedGame.openedCabinet;
-    updateDashboard();
-    updateJournal();
-    showScene(savedGame.scene);
-    notice.textContent = "Saved game loaded.";
-    notice.hidden = false;
-  } catch (error) {
-    notice.textContent = "No usable saved game was found.";
-    notice.hidden = false;
-  }
-}
-
-function loadSoundPreference() {
-  var savedCookie = document.cookie.split(";");
-  var i;
-  for (i = 0; i < savedCookie.length; i = i + 1) {
-    if (savedCookie[i].trim() === "soundEnabled=true") savedSoundPreference = true;
-  }
-  try {
-    if (localStorage.getItem("soundEnabled") === "true") savedSoundPreference = true;
-  } catch (error) {
-    // The cookie remains available if this browser blocks local storage.
-  }
-  if (savedSoundPreference) {
-    soundEnabled = true;
-    soundButton.textContent = "Turn ambience off";
-    playAmbience();
-  } else {
-    soundButton.textContent = "Turn ambience on";
-  }
-}
-
-function playAmbience() {
-  ambienceAudio.play().then(function () {
-    soundIsPlaying = true;
-    soundButton.textContent = "Turn ambience off";
-    soundNotice.hidden = true;
-  }).catch(function () {
-    soundIsPlaying = false;
-    soundButton.textContent = "Resume ambience";
-    soundNotice.textContent = "Your sound setting is on. Click Resume ambience if the browser blocked autoplay.";
-    soundNotice.hidden = false;
+   /* show the current line, or hand off to a choice, branch, or ending */
+   function showLine() {
+     const sc = STORY[S.scene], ln = sc.lines[S.line];
+     $("choices").style.display = "none";
+     $("box").classList.remove("choosing");
+     if (ln === undefined) return afterLines(sc);
+     let who = "", text = ln;
+     if (Array.isArray(ln)) {
+       who = ln[0]; text = ln[1];
+       if (ln[2] && ln[2].mood) swapMood(who, ln[2].mood);
+     }
+     $("name").textContent = who ? resolve(CHARS[who].name) : "";
+     $("text").className = who ? "" : "narr";
+     highlight(who);
+     logLine(who, text);
+     typeText(resolve(text));
+   }
+   function typeText(t) {
+     clearInterval(typing); fullText = t;
+     const el = $("text"); el.textContent = ""; $("more").style.visibility = "hidden";
+     let i = 0;
+     typing = setInterval(() => {
+       el.textContent = t.slice(0, ++i);
+       if (i >= t.length) finishTyping();
+     }, 35);
+   }
+   function finishTyping() {
+     clearInterval(typing); typing = null;
+     $("text").textContent = fullText; $("more").style.visibility = "visible";
+   }
+   /* click, Space, or Enter: finish typing, or step to the next line */
+   function advance() {
+    if ($("title").style.display !== "none" || $("end").style.display === "flex" || $("panel").style.display === "flex") return;
+     if ($("choices").style.display === "flex") return;
+     if (typing) return finishTyping();
+     S.line++; showLine();
+   }
+   function afterLines(sc) {
+     if (sc.ending) return showEnding(sc.ending);
+     if (sc.branch) { const b = sc.branch.find(x => !x.if || x.if(S.vars)); if (b) return goScene(b.goto); }
+     if (sc.choices) return showChoices(sc.choices);
+     if (sc.next) return goScene(sc.next);
+     showEnding("End");
+   }
+/* one button per choice that the player's stats allow */
+function showChoices(list) {
+  const box = $("choices"); box.innerHTML = "";
+  $("box").classList.add("choosing");
+  list.filter(c => !c.if || c.if(S.vars)).forEach(c => {
+    const b = document.createElement("button"); b.textContent = c.text;
+    b.onclick = () => { applySet(c.set); giveAll(c.give); takeAll(c.take); box.style.display = "none"; goScene(c.goto); };
+    box.appendChild(b);
   });
+  box.style.display = "flex"; box.firstChild && box.firstChild.focus();
 }
+   function showEnding(t) {
+     highlight(null);
+     $("endT").textContent = t;
+     $("endP").textContent = Object.entries(STATS).map(([k, n]) => `${n}：${S.vars[k] || 0}`).join("　");
+     $("end").style.display = "flex";
+   }
+   
+   /* —— save game and continue game —— */
+   function save() {
+     try {
+      localStorage.setItem(GAME.saveKey, JSON.stringify({ scene: S.scene, line: S.line, vars: S.vars, bg: S.bg, music: S.music, chars: S.chars, log: S.log, items: S.items, playerName: S.playerName }));
+       toast("Saved");
+     } catch (e) { toast("Save failed"); }
+   }
+   function loadSave() {
+     try { return JSON.parse(localStorage.getItem(GAME.saveKey)); } catch (e) { return null; }
+   }
+   function startNew() {
+     S = { scene: null, line: 0, vars: {}, bg: null, music: null, chars: [], log: [], items: [], playerName: travelerName };
+     $("title").style.display = "none"; $("end").style.display = "none";
+     goScene(GAME.startScene, true);
+   }
+   function continueGame() {
+     const d = loadSave(); if (!d) return;
+     S = { ...S, ...d, music: null, log: d.log || [], items: d.items || [] };
+     $("title").style.display = "none"; $("end").style.display = "none";
+     setBg(d.bg); setChars(d.chars || []); playMusic(d.music);
+     showLine();
+   }
+   function toTitle() {
+     if (curAudio) curAudio.pause();
+     S.music = null; $("end").style.display = "none"; $("choices").style.display = "none";
+     $("bLoad").disabled = !loadSave();
+     $("title").style.display = "flex";
+   }
+   
+   /* —— Home- Go back to opening  —— */
+   document.title = GAME.title;
+   $("gTitle").textContent = GAME.title; $("gSub").textContent = GAME.subtitle;
+   $("title").style.setProperty("--tbg", `url("${assetUrl(GAME.titleBg)}")`);
+   $("bLoad").disabled = !loadSave();
+   $("bLoad").onclick = continueGame;
+   $("bSave").onclick = save; $("bHome").onclick = toTitle; $("bAgain").onclick = toTitle;
+   $("box").onclick = advance;
+   document.addEventListener("keydown", e => {
+     const tag = document.activeElement.tagName;
+     if (tag === "INPUT" || tag === "TEXTAREA") return;
+     if (e.key === " " || e.key === "Enter") { if (tag !== "BUTTON") { e.preventDefault(); advance(); } }
+   });
 
-function setSoundPreference() {
-  soundEnabled = !soundIsPlaying;
-  document.cookie = "soundEnabled=" + soundEnabled + "; max-age=31536000; path=/; SameSite=Lax";
-  try {
-    localStorage.setItem("soundEnabled", soundEnabled);
-  } catch (error) {
-    // The cookie still stores the preference if local storage is unavailable.
-  }
-  if (soundEnabled) {
-    soundButton.textContent = "Turn ambience off";
-    playAmbience();
-  } else {
-    ambienceAudio.pause();
-    soundIsPlaying = false;
-    soundButton.textContent = "Turn ambience on";
-    soundNotice.hidden = true;
-  }
-}
+   /* hover labels for the log and backpack; they do not advance the story */
+   function showHoverTip(el, text) {
+     const tip = $("hoverTip");
+     if (!tip || !text) return;
+     const r = el.getBoundingClientRect();
+     tip.textContent = text;
+     tip.hidden = false;
+     tip.style.top = (r.bottom + 8) + "px";
+     tip.style.left = Math.max(8, r.left) + "px";
+   }
+   function hideHoverTip() {
+     const tip = $("hoverTip");
+     if (tip) tip.hidden = true;
+   }
+   function watchHover(el, text) {
+     if (!el) return;
+     el.addEventListener("mouseenter", () => showHoverTip(el, text));
+     el.addEventListener("mouseleave", hideHoverTip);
+   }
+   watchHover($("bLog"), "Open the story log");
+   watchHover($("bPack"), "Open the backpack");
 
-codeForm.addEventListener("submit", function (event) {
-  event.preventDefault();
-  if (!/^\d{3}$/.test(codeInput.value)) {
-    codeMessage.textContent = "Enter exactly three digits.";
-  } else if (codeInput.value === "472") {
-    var oldHealth = health;
-    var oldInventory = inventory.slice();
-    openedCabinet = true;
-    hasHavenInformation = true;
-    inventory.push("Haven intake ledger");
-    score = score + 1;
-    codeMessage.textContent = "The cabinet opens. Inside is a ledger of Haven arrivals.";
-    codeInput.disabled = true;
-    codeForm.querySelector("button").disabled = true;
-    updateNotice(oldHealth, oldInventory);
-    updateDashboard();
-    addJournalEntry("Found the Haven intake ledger in the hospital cabinet.");
-  } else {
-    codeMessage.textContent = "That code does not work.";
-  }
-});
+   /* Accept a name with letters, spaces, apostrophes, or hyphens. */
+   function nameError(value) {
+     const name = value.trim();
+     if (!name) return "Enter a name before you start.";
+     if (name.length > 20) return "Use 20 characters or fewer.";
+     if (!/^[A-Za-z]+(?:[ '\-][A-Za-z]+)*$/.test(name)) return "Use letters only.";
+     return "";
+   }
+   $("nameForm").addEventListener("submit", e => {
+     e.preventDefault();
+     try {
+       const msg = nameError($("playerName").value);
+       $("nameError").textContent = msg;
+       if (msg) { $("playerName").focus(); return; }
+       travelerName = $("playerName").value.trim();
+       startNew();
+     } catch (err) {
+       $("nameError").textContent = "Could not start. Try again.";
+     }
+   });
 
-sceneImage.addEventListener("mouseover", function () {
-  imageTip.hidden = false;
-});
-
-sceneImage.addEventListener("mouseout", function () {
-  imageTip.hidden = true;
-});
-
-document.addEventListener("keydown", function (event) {
-  if (event.target.tagName === "INPUT") return;
-  var choices = choiceList.getElementsByTagName("button");
-  if (choices.length === 0) return;
-  if (event.key === "ArrowDown" || event.key === "ArrowRight") {
-    event.preventDefault();
-    selectedChoice = selectedChoice + 1;
-    if (selectedChoice >= choices.length) selectedChoice = 0;
-    choices[selectedChoice].focus();
-  } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
-    event.preventDefault();
-    selectedChoice = selectedChoice - 1;
-    if (selectedChoice < 0) selectedChoice = choices.length - 1;
-    choices[selectedChoice].focus();
-  }
-});
-
-soundButton.addEventListener("click", setSoundPreference);
-saveButton.addEventListener("click", saveGame);
-loadButton.addEventListener("click", loadGame);
-loadSoundPreference();
-
-function restartGame() {
-  clearInterval(countdownTimer);
-  clearTimeout(storyDelay);
-  health = 100;
-  score = 0;
-  inventory = ["Food", "Water", "Flashlight", "First-aid kit"];
-  journal = [];
-  helpedSurvivor = false;
-  hasHavenInformation = false;
-  hasSupplies = true;
-  hasMap = false;
-  heardRoadblockWarning = false;
-  openedCabinet = false;
-  codeInput.value = "";
-  codeInput.disabled = false;
-  codeForm.querySelector("button").disabled = false;
-  updateDashboard();
-  updateJournal();
-  showScene("start");
-}
-
-restartButton.addEventListener("click", restartGame);
-
-restartGame();
+   /* Load item descriptions for the backpack. */
+   function loadItemCatalog() {
+     try {
+       fetch("data/items.json")
+         .then(res => { if (!res.ok) throw new Error("data/items.json missing"); return res.json(); })
+         .then(data => { if (data && typeof data === "object") Object.assign(ITEMS, data); })
+         .catch(() => {});
+     } catch (err) { /* Keep the default item details. */ }
+   }
+   loadItemCatalog();
