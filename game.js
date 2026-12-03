@@ -209,7 +209,7 @@ function showChoices(list) {
   $("box").classList.add("choosing");
   list.filter(c => !c.if || c.if(S.vars)).forEach(c => {
     const b = document.createElement("button"); b.textContent = c.text;
-    b.onclick = () => { applySet(c.set); giveAll(c.give); takeAll(c.take); box.style.display = "none"; goScene(c.goto); };
+    b.onclick = e => { e.stopPropagation(); applySet(c.set); giveAll(c.give); takeAll(c.take); box.style.display = "none"; goScene(c.goto); };
     box.appendChild(b);
   });
   box.style.display = "flex"; box.firstChild && box.firstChild.focus();
@@ -307,13 +307,18 @@ function showChoices(list) {
      }
    });
 
-   /* same item list as story.js; a failed load leaves gameplay on that list */
+   /* JSON adds to the built-in catalog so the backpack also works when fetch is unavailable. */
    function loadItemCatalog() {
      try {
        fetch("items.json")
          .then(res => { if (!res.ok) throw new Error("items.json missing"); return res.json(); })
-         .then(data => { if (data && typeof data === "object") Object.assign(ITEMS, data); })
-         .catch(() => {});
-     } catch (err) { /* story.js ITEMS stays in use */ }
+         .then(data => {
+           if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("items.json has an invalid format");
+           Object.assign(ITEMS, data);
+         })
+         .catch(err => console.warn("Could not load items.json; using the built-in item catalog.", err));
+     } catch (err) {
+       console.warn("Could not load items.json; using the built-in item catalog.", err);
+     }
    }
    loadItemCatalog();
