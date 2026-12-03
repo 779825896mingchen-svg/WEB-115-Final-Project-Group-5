@@ -53,7 +53,12 @@ const MUSIC = {
 const STATS = { supplies: "Supplies", info: "Info" };
 
 /* item that show in backpack on the right top corner */
-const ITEMS = {};
+const ITEMS = {
+  medkit: { name: "Medical Supplies", img: "assets/item/medkit.png", desc: "Bandages and antiseptic." },
+  food: { name: "Food & Water", img: "assets/item/food.png", desc: "Enough for a few days." },
+  radio: { name: "Radio", img: "assets/item/radio.png", desc: "Hand-crank. Repeats the Haven broadcast." },
+  knife: { name: "Knife", img: "assets/item/knife.png", desc: "Old but sharp. Better than empty hands." }
+};
 
 /* ============================================================
    Scene options:
@@ -104,8 +109,8 @@ const STORY = {
     ],
     set: { haven: true },
     choices: [
-      { text: "[ Go to the hospital ]",      goto: "hospital", set: { supplies: "+1", info: "+1" } },
-      { text: "[ Go to the grocery store ]", goto: "store",    set: { supplies: "+1", info: "+1" } }
+      { text: "[ Go to the hospital ]",      goto: "hospital" },
+      { text: "[ Go to the grocery store ]", goto: "store" }
     ]
   },
 
@@ -126,7 +131,7 @@ const STORY = {
       "Then a voice. Not live. A radio on the desk, looping: '...Haven is real. North road, past the ridge. Bring proof you can contribute. Haven is real...'"
     ],
     choices: [
-      { text: "[ Take the medkit ]", goto: "leaveCity", set: { supplies: "+1" } }
+      { text: "[ Take the medkit ]", goto: "leaveCity", set: { supplies: "+1", info: "+1" } }
     ]
   },
 
@@ -306,7 +311,7 @@ const STORY = {
     ending: "Ending 1: A New Beginning"
   },
   ending2: {
-    bg: "haveninside3", chars: [],
+    bg: "haveninside2", chars: [],
     lines: [
       "They let you in. They don't let you forget it — the guard's eyes follow you across the yard for a week.",
       "Worst bunk, heaviest shift, smallest ration. It's still a roof. It's still a wall between you and the mist.",
